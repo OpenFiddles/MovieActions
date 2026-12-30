@@ -26,14 +26,13 @@ jobs:
       - name: Clone episode from GitLab
         if: github.event_name != 'workflow_dispatch' || inputs.episode == 'all' || inputs.episode == matrix.episode
         env:
-          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+          GITLAB_SSH_KEY: ${{ secrets.GITLAB_SSH_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "${GITLAB_TOKEN:-}" ]; then
-            echo "::error::GITLAB_TOKEN secret missing. Add a GitLab token with read_repository on openfiddles/cinaimations."
-            exit 1
-          fi
-          git clone --depth 1 "https://oauth2:${GITLAB_TOKEN}@gitlab.com/openfiddles/cinaimations/${{ matrix.episode }}.git" episode
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$GITLAB_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H gitlab.com >> ~/.ssh/known_hosts 2>/dev/null
+          git clone --depth 1 "git@gitlab.com:openfiddles/cinaimations/${{ matrix.episode }}.git" episode
           cd episode && git log --oneline -1
       - uses: actions/setup-node@v4
         if: github.event_name != 'workflow_dispatch' || inputs.episode == 'all' || inputs.episode == matrix.episode
