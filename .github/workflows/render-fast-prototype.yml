@@ -1,0 +1,55 @@
+name: Render fast prototype (headless-gl)
+# Prototype: Three.js offscreen via headless-gl, raw frames piped to ffmpeg.
+# No Puppeteer, no screenshot-per-frame. Alyshia approved Dec 30, 2026.
+on:
+  workflow_dispatch:
+    inputs:
+      episode:
+        description: "Episode repo name"
+        default: "what-if-ep2-crush-attached-to-you"
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone episode from GitLab
+        env:
+          GITLAB_SSH_KEY: ${{ secrets.GITLAB_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$GITLAB_SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H gitlab.com >> ~/.ssh/known_hosts 2>/dev/null
+          git clone --depth 1 "git@gitlab.com:openfiddles/cinaimations/${{ inputs.episode }}.git" episode || mkdir -p episode
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install GL + ffmpeg deps
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg xvfb libgl1-mesa-dev libxi-dev libxext-dev build-essential python3
+      - name: Install headless-gl stack
+        working-directory: episode
+        run: |
+          npm init -y >/dev/null 2>&1 || true
+          npm install three gl canvas || npm install three gl
+      - name: Render prototype chunk and benchmark
+        working-directory: episode
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ -f render-fast.js ]; then
+            time xvfb-run -a node render-fast.js
+          else
+            echo "::warning::No render-fast.js yet in episode repo. ChatGPT setup pending; see MovieStanderds RENDERING.md"
+            echo "awaiting render-fast.js" > dist/README.txt
+          fi
+          ls -lh dist/
+      - name: Upload prototype artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.episode }}-fast-prototype
+          path: episode/dist/
+          if-no-files-found: warn
+          retention-days: 30
