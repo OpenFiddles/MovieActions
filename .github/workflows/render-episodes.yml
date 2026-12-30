@@ -1,0 +1,68 @@
+name: Render CinAiMations episodes
+# Pulls each episode repo from GitLab (openfiddles/cinaimations/*),
+# compiles it, and renders to MP4. Episode repos provide render.sh
+# (or package.json "render" script) that outputs dist/*.mp4.
+on:
+  workflow_dispatch:
+    inputs:
+      episode:
+        description: "Episode repo name, or all"
+        default: "all"
+  schedule:
+    - cron: "23 */6 * * *"
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        episode:
+          - what-if-ep1-ai-lived-on-your-phone
+          - what-if-ep2-crush-attached-to-you
+          - what-if-ep3-battery-was-her-heartbeat
+    steps:
+      - name: Clone episode from GitLab
+        if: github.event_name != 'workflow_dispatch' || inputs.episode == 'all' || inputs.episode == matrix.episode
+        env:
+          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITLAB_TOKEN:-}" ]; then
+            echo "::error::GITLAB_TOKEN secret missing. Add a GitLab token with read_repository on openfiddles/cinaimations."
+            exit 1
+          fi
+          git clone --depth 1 "https://oauth2:${GITLAB_TOKEN}@gitlab.com/openfiddles/cinaimations/${{ matrix.episode }}.git" episode
+          cd episode && git log --oneline -1
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'workflow_dispatch' || inputs.episode == 'all' || inputs.episode == matrix.episode
+        with:
+          node-version: 20
+      - name: Install ffmpeg
+        if: github.event_name != 'workflow_dispatch' || inputs.episode == 'all' || inputs.episode == matrix.episode
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - name: Compile and render MP4
+        if: github.event_name != 'workflow_dispatch' || inputs.episode == 'all' || inputs.episode == matrix.episode
+        working-directory: episode
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ -f render.sh ]; then
+            bash render.sh
+          elif [ -f package.json ]; then
+            npm ci || npm install
+            npm run render
+          else
+            echo "::warning::No render.sh or package.json render script yet; nothing to compile."
+            echo "placeholder" > dist/README.txt
+          fi
+          ls -lh dist/ || true
+      - name: Upload MP4 artifact
+        if: github.event_name != 'workflow_dispatch' || inputs.episode == 'all' || inputs.episode == matrix.episode
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.episode }}-mp4
+          path: episode/dist/
+          if-no-files-found: warn
+          retention-days: 30
