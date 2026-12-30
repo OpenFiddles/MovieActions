@@ -8,8 +8,6 @@ on:
       episode:
         description: "Episode repo name, or all"
         default: "all"
-  schedule:
-    - cron: "23 */6 * * *"
 permissions:
   contents: read
 jobs:
